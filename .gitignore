@@ -30,4 +30,6 @@ venv/
 
 # OS
 .DS_Store
+/runs/visual-captions/
 Thumbs.db
+.ipynb_checkpoints/
