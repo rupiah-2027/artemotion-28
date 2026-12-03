@@ -21,6 +21,7 @@ import json
 import os
 import subprocess
 import sys
+from pathlib import Path
 
 import numpy as np
 
@@ -42,11 +43,18 @@ def main():
     parser.add_argument("--decoy-seed", type=int, default=0)
     parser.add_argument("--num-train-epochs", type=float, default=8.0)
     parser.add_argument("--early-stopping-patience", type=int, default=2)
-    parser.add_argument("--train-batch-size", type=int, default=32)
-    parser.add_argument("--eval-batch-size", type=int, default=64)
+    parser.add_argument("--train-batch-size", type=int, help="default: 32, or 16 with --low-ram")
+    parser.add_argument("--eval-batch-size", type=int, help="default: 64, or 16 with --low-ram")
+    parser.add_argument("--low-ram", action="store_true",
+                        help="use two accumulation steps, disable loader workers and pinned memory, "
+                             "and save model-only checkpoints; requires a fresh checkpoint tag")
     parser.add_argument("--learning-rate", type=float, default=2e-5)
     parser.add_argument("--max-train-samples", type=int, default=None, help="smoke test only")
     args = parser.parse_args()
+    if args.train_batch_size is None:
+        args.train_batch_size = 16 if args.low_ram else 32
+    if args.eval_batch_size is None:
+        args.eval_batch_size = 16 if args.low_ram else 64
 
     sys.path.insert(0, str(ST1_DIR))
     os.chdir(ST1_DIR)  # the baseline's data/pixel paths are relative to baselines/st1
@@ -55,6 +63,17 @@ def main():
     from transformers.trainer_utils import get_last_checkpoint
     from finetune_st1 import DATA, EMOTIONS, PIXEL_PATHS, PIXELS_PATH, EmotionDataset, load_frame
     from model import TEXT_MODEL_NAME, MultimodalSentimentModel
+
+    run_dir = ST1_DIR / "checkpoints" / "runs" / args.tag
+    resume = get_last_checkpoint(run_dir) if run_dir.is_dir() else None
+    if resume is not None:
+        if args.low_ram:
+            parser.error(f"{args.tag} already has a checkpoint. Use a fresh --tag with --low-ram.")
+        resume_dir = Path(resume)
+        required = ("trainer_state.json", "optimizer.pt", "scheduler.pt")
+        missing = [name for name in required if not (resume_dir / name).is_file()]
+        if missing:
+            parser.error(f"Cannot resume {resume}: missing {', '.join(missing)}. Use a fresh --tag.")
 
     df = load_frame(DATA)
     df["language"] = normalise_language(df["language"]).to_numpy()
@@ -84,22 +103,22 @@ def main():
         logits, labels = eval_pred
         return {"f1_lang_macro": language_macro_f1(labels, np.argmax(logits, -1), select_languages)}
 
-    run_dir = ST1_DIR / "checkpoints" / "runs" / args.tag
+    use_cuda = torch.cuda.is_available()
     training_args = TrainingArguments(
         output_dir=str(run_dir), seed=args.seed,
         per_device_train_batch_size=args.train_batch_size, per_device_eval_batch_size=args.eval_batch_size,
         num_train_epochs=args.num_train_epochs, learning_rate=args.learning_rate,
         eval_strategy="epoch", save_strategy="epoch", save_total_limit=2,
         load_best_model_at_end=True, metric_for_best_model="f1_lang_macro", greater_is_better=True,
-        logging_steps=50, fp16=torch.cuda.is_available(), report_to=[],
-        dataloader_num_workers=2 if torch.cuda.is_available() else 0)
+        logging_steps=50, fp16=use_cuda, report_to=[],
+        gradient_accumulation_steps=2 if args.low_ram else 1,
+        dataloader_num_workers=2 if use_cuda and not args.low_ram else 0,
+        dataloader_pin_memory=not args.low_ram,
+        save_only_model=args.low_ram)
     trainer = Trainer(model=MultimodalSentimentModel(mode=args.mode, num_labels=len(EMOTIONS)),
                       args=training_args, train_dataset=dataset(train_df), eval_dataset=dataset(select_df),
                       compute_metrics=compute_metrics,
                       callbacks=[EarlyStoppingCallback(early_stopping_patience=args.early_stopping_patience)])
-    resume = get_last_checkpoint(run_dir) if run_dir.is_dir() else None
-    # Re-running a finished tag resumes from its last checkpoint: no steps are left, so
-    # Trainer only reloads the best checkpoint and we go straight to prediction.
     trainer.train(resume_from_checkpoint=resume)
     print(f"best checkpoint: {trainer.state.best_model_checkpoint} (select metric {trainer.state.best_metric})")
 
@@ -121,7 +140,12 @@ def main():
     pred_dir.mkdir(parents=True, exist_ok=True)
     out.to_csv(pred_dir / "predictions.csv", index=False)
     commit = subprocess.run(["git", "rev-parse", "HEAD"], capture_output=True, text=True, cwd=REPO).stdout.strip()
-    record = {"config": vars(args), "git_commit": commit, "train_rows": len(train_df),
+    config = {**vars(args),
+              "gradient_accumulation_steps": training_args.gradient_accumulation_steps,
+              "dataloader_num_workers": training_args.dataloader_num_workers,
+              "dataloader_pin_memory": training_args.dataloader_pin_memory,
+              "save_only_model": training_args.save_only_model}
+    record = {"config": config, "git_commit": commit, "train_rows": len(train_df),
               "select_rows": len(select_df), "select_paintings": int(select_df["painting"].nunique()),
               "best_checkpoint": trainer.state.best_model_checkpoint,
               "best_select_metric": trainer.state.best_metric, **scores,

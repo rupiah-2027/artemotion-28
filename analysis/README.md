@@ -46,12 +46,33 @@ format. Codabench verifies the actual decoy pairs.
 Start after the baseline upload passes. The
 [DINOv3 checkpoint](https://huggingface.co/facebook/dinov3-vits16-pretrain-lvd1689m)
 requires access on Hugging Face. Confirm that the GPU server can download it.
-From the checkout root, reuse a text-only checkpoint and training report from
-`analysis/train_st1.py` with `--select-on train_holdout`, or train one:
+From the checkout root on the GPU server, train the longer XLM-R run with the
+same seed and painting holdout as the one-epoch run. Use a fresh tag so the
+one-epoch checkpoint remains available for comparison.
 
 ```bash
-uv run --locked python analysis/train_st1.py --mode text_only --tag text_holdout_s42
-uv run --locked --extra dinov3 python analysis/st1_dinov3.py --text-tag text_holdout_s42 --tag dinov3_prior_s42
+uv run --locked python analysis/train_st1.py \
+  --mode text_only --tag text_holdout_lowram_s42_e8 --low-ram \
+  --seed 42 --select-on train_holdout --holdout-frac 0.1 --holdout-seed 0 \
+  --num-train-epochs 8 --early-stopping-patience 2
+```
+
+`--low-ram` defaults to train and evaluation batches of 16. Two gradient
+accumulation steps give an effective batch of 32 on one GPU. The option disables
+loader workers and pinned memory and saves model-only checkpoints. Training
+selects the best checkpoint on the train holdout. If interrupted, keep the
+checkpoints and use a fresh tag to train again. The saved weights support
+inference, but the missing optimizer state prevents an exact training resume.
+
+Wait for `analysis/out/runs/text_holdout_lowram_s42_e8.json`, then run the
+DINOv3 comparison. If you already have a suitable text-only checkpoint with
+a matching train-holdout report, use that tag in `--text-tag` instead.
+
+```bash
+OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 \
+uv run --locked --extra dinov3 python -u analysis/st1_dinov3.py \
+  --text-tag text_holdout_lowram_s42_e8 --tag dinov3_prior_lowram_s42_e8 \
+  --image-batch-size 4 --text-batch-size 16
 ```
 
 The experiment uses a count-weighted logistic head on frozen image embeddings
@@ -60,8 +81,8 @@ chooses the fusion weight on that holdout. Weight zero is the same XLM-R
 without the image prior. Development labels are used for scoring and the local
 decoy rehearsal after the weight is fixed.
 
-Read `analysis/out/dinov3_prior_s42_fusion.md` for the paired gain and local
+Read `analysis/out/dinov3_prior_lowram_s42_e8_fusion.md` for the paired gain and local
 decoy outcome. The detailed scores and per-language results are in
-`analysis/out/dinov3_prior_s42_st1.md`. Upload the second archive only if the
+`analysis/out/dinov3_prior_lowram_s42_e8_st1.md`. Upload the second archive only if the
 local decoy checks pass and the paired 95% interval is above zero. Find the ZIP
-at `baselines/st1/results/runs/dinov3_prior_s42/st1_dev_submission.zip`.
+at `baselines/st1/results/runs/dinov3_prior_lowram_s42_e8/st1_dev_submission.zip`.

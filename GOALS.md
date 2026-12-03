@@ -4,6 +4,12 @@ Build and submit systems for all three subtasks of SemEval-2027 Task 12. The mai
 
 Use the distribution as an image prior for ST1 multimodal, and sum its four positive emotion probabilities for ST3. For ST2, test whether that sum adds useful information beyond the revealed responses from other languages.
 
+## Completed milestone
+
+- [x] Submit both ST1 development runs and pass the Codabench image and text consistency checks. See the [2 December 2026 submission report](analysis/out/st1_dev_8k_1epoch_codabench.md).
+
+The submission rehearsal is complete. The improvement targets below remain open.
+
 ## Hypotheses and stopping rules
 
 These thresholds guide experiment decisions. Compare systems on the same paintings and report paired uncertainty alongside each gain.

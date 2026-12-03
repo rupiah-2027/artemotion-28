@@ -1,0 +1,65 @@
+{
+  "subtask": "st1",
+  "phase": "dev",
+  "scored_date": "2026-12-02",
+  "milestone": "st1_development_submission",
+  "milestone_complete": true,
+  "submission_rows_per_csv": 16114,
+  "training": {
+    "text_only": {
+      "model": "XLM-R base",
+      "reused_checkpoint": true,
+      "checkpoint_path": null
+    },
+    "multimodal": {
+      "model": "XLM-R base + ViT base",
+      "entry_point": "baselines/st1/finetune_st1.py",
+      "working_directory": "baselines/st1",
+      "command": "uv run --locked python \"$RUNNER\" --mode multimodal --num_train_epochs 1 --per_device_train_batch_size 16 --per_device_eval_batch_size 16 --max_train_samples 8000",
+      "seed": 42,
+      "sample_seed": 0,
+      "available_train_rows": 152447,
+      "train_rows_used": 8000,
+      "optimizer_steps": 250,
+      "host_ram_limit_gib": 16,
+      "training_argument_overrides": {
+        "dataloader_num_workers": 0,
+        "dataloader_pin_memory": false,
+        "gradient_accumulation_steps": 2,
+        "save_only_model": true
+      },
+      "checkpoint_path": null
+    },
+    "server_git_commit": null
+  },
+  "codabench": {
+    "scoring_exit_code": 0,
+    "multimodal_image_check_passed": true,
+    "text_consistency_check_passed": true,
+    "scores": {
+      "f1_multimodal": 0.188257,
+      "f1_text": 0.552904,
+      "delta_fusion": -0.364647,
+      "f1_weighted_multimodal": 0.323064,
+      "accuracy_multimodal": 0.401018,
+      "run_agreement": 0.460221,
+      "f1_multimodal_shuffled": 0.174614,
+      "image_reliance": 0.013643,
+      "image_check_p": 0.000375,
+      "text_consistency": 1.0
+    }
+  },
+  "source_artifacts": {
+    "scoring_result.zip": {
+      "sha256": "1e908b3758d008c8f850436ea19e587d1f45dbbb0c4fb8b253767ae7da7ae77f",
+      "scores_member": "scores.json",
+      "exit_code_member": "metadata"
+    },
+    "st1_dev_submission.zip": {
+      "sha256": "23c961ad9ed430e668b5c20ccd45dc813faf637874b5385e50514af3785f3107"
+    },
+    "artemotion28-st1-scoring_program_dev.zip": {
+      "sha256": "ee8460f862861bbc798538454b58a8759901e2a6f76331f412f4033931f1faef"
+    }
+  }
+}
