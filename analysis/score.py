@@ -266,6 +266,7 @@ def score_st3(args):
             frame = pd.DataFrame(payload[key])[["a", "b", "point", "ci_low", "ci_high", "p_b_better"]]
             lines += [f"\n## {key} (b - a)\n", md_table(frame)]
     write_outputs(f"{args.tag}_st3", payload, "\n".join(lines))
+    return payload
 
 
 def main():

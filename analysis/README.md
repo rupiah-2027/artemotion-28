@@ -13,6 +13,8 @@ Evaluation and split tooling for our ArtEmotion-28 entry. The official folders
 | `train_st1.py` | yes | ST1 training with early stopping on a painting-grouped train holdout and the official metric | `out/runs/<tag>.json` |
 | `st1_submission.py` | no | checks archive contents, labels, and exact ID coverage against the phase input | stdout |
 | `st1_dinov3.py` | yes | tests a frozen DINOv3 image prior with a fixed XLM-R checkpoint and packages both dev runs | `out/<tag>_st1.*`, `out/<tag>_fusion.*`, dev ZIP |
+| `train_st3_clip.py` | no, with cached embeddings | trains a small head on frozen CLIP features and compares it with the reference and the language prior | `out/<tag>_st3.*`, `out/<tag>_run.*`, dev ZIP |
+| `st3_submission.py` | no | checks the ZIP, probabilities, and exact painting-language coverage | stdout |
 | `test_metrics.py` | no | checks the vectorised metrics against reference loops | stdout |
 
 Conventions: bootstrap n=1000, seed 0; the resampling unit is the painting.
@@ -86,3 +88,41 @@ decoy outcome. The detailed scores and per-language results are in
 `analysis/out/dinov3_prior_lowram_s42_e8_st1.md`. Upload the second archive only if the
 local decoy checks pass and the paired 95% interval is above zero. Find the ZIP
 at `baselines/st1/results/runs/dinov3_prior_lowram_s42_e8/st1_dev_submission.zip`.
+
+## ST3 CLIP development comparison
+
+Use the [official CLIP logistic regression](../baselines/st3/README.md) as the
+fallback. The [previous ST3 report](out/baseline_st3.md) records its development
+contrast and log loss alongside the language prior.
+
+Run the reference on the GPU server from the checkout root. The reference
+caches the image embeddings and produces its own development ZIP. Run it
+separately from other heavy jobs under the 16 GiB host RAM cap.
+
+```bash
+(
+  cd baselines/st3 &&
+  OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 \
+    uv run --locked python -u clip_language_lr.py --phase dev
+)
+```
+
+Check the reference ZIP before training the candidate. The candidate uses
+the same frozen embeddings and eligible training pairs. It trains a small
+language-conditioned head for five epochs on CPU. Each painting-language
+target contributes in proportion to its annotator count. The head uses the
+image and target language.
+
+```bash
+uv run --locked python analysis/st3_submission.py baselines/st3/results/st3_dev_submission.zip
+
+OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 \
+uv run --locked python -u analysis/train_st3_clip.py --tag st3_clip_head_s42 --epochs 5
+```
+
+Read `analysis/out/st3_clip_head_s42_st3.md` for the same-painting comparisons
+with the official CLIP predictions and the train language prior. Inspect
+within-painting contrast first and log loss second. Use the candidate over
+the reference only if the paired contrast interval is above zero. The run
+summary is in `analysis/out/st3_clip_head_s42_run.md`, and the validated
+candidate ZIP is in `baselines/st3/results/runs/st3_clip_head_s42/`.
